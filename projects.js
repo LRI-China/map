@@ -331,7 +331,7 @@ const projects = [
     "shortName": "MSP",
     "field": "Space and Astronomy",
     "location": "一期15个台站；二期16个台站",
-    "startTime": "2012（一期），2025（二期）",
+    "startTime": "2012（I），2025（II）",
     "oversight": "Chinese Academy of Sciences",
     "operators": "中国科学院国家空间科学中心",
     "lat": 39.982,
