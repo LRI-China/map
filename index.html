@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LRI Map for China</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">Large Research Infrastructures</p>
+          <h1>Geographic Distribution of Large Research Infrastructures in China</h1>
+          <p class="hero-copy">
+             Select a research
+            field, browse projects by abbreviation, and inspect project oversight and operators.
+          </p>
+        </div>
+        <div class="hero-stat">
+          <strong id="project-count">0</strong>
+          <span>Projects in current view</span>
+        </div>
+      </header>
+
+      <section class="main-grid">
+        <aside class="left-panel">
+          <section class="panel-card">
+            <h2>Research field</h2>
+            <label class="field-label" for="field-filter">Category</label>
+            <select id="field-filter">
+              <option value="all">All research fields</option>
+            </select>
+          </section>
+
+          <section class="panel-card detail-panel">
+            <h2>Project details</h2>
+            <div id="detail-content" class="detail-content">
+              <p>Select a project from the map or the index to see its details.</p>
+            </div>
+          </section>
+        </aside>
+
+        <section class="map-panel">
+          <div class="map-topbar">
+            <div>
+              <h2>Map</h2>
+              <p>Click a project to focus on it. Multi-site infrastructures expand their sites on hover or click.</p>
+            </div>
+            <div class="map-status">
+              <span class="status-dot"></span>
+              <span id="map-status-text">No project selected</span>
+            </div>
+          </div>
+          <div id="map" aria-label="English map showing large research infrastructures in China"></div>
+        </section>
+
+        <aside class="right-panel">
+          <details class="panel-card project-drawer" open>
+            <summary>
+              <span>Project index</span>
+              <span class="summary-note">Abbreviations only</span>
+            </summary>
+            <button id="show-all-projects" type="button" class="reset-index-button">Show all projects</button>
+            <div class="project-index-scroll">
+              <div id="project-index" class="project-index"></div>
+            </div>
+          </details>
+        </aside>
+      </section>
+    </main>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="./projects.js"></script>
+    <script>
+      const map = L.map("map", { zoomControl: true, scrollWheelZoom: true }).setView([35.6, 104.2], 4);
+
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+      }).addTo(map);
+
+      const fieldPalette = {
+        "Space and Astronomy": { fill: "#c1121f", stroke: "#780000" },
+        Physics: { fill: "#3a86ff", stroke: "#1d3557" },
+        "Particle and Nuclear Physics": { fill: "#4361ee", stroke: "#1d3557" },
+        "Materials Science": { fill: "#6a4c93", stroke: "#3c1642" },
+        Biology: { fill: "#2a9d8f", stroke: "#14532d" },
+        "Earth System and Environment": { fill: "#2b9348", stroke: "#245501" },
+        "Engineering and Technology": { fill: "#ff7b00", stroke: "#9a3412" },
+        Energy: { fill: "#f4a261", stroke: "#9c4221" },
+      };
+
+      const fieldFilter = document.getElementById("field-filter");
+      const projectCount = document.getElementById("project-count");
+      const detailContent = document.getElementById("detail-content");
+      const statusText = document.getElementById("map-status-text");
+      const projectIndex = document.getElementById("project-index");
+      const showAllProjectsButton = document.getElementById("show-all-projects");
+
+      const markerLayer = L.layerGroup().addTo(map);
+      const projectMarkers = new Map();
+      const projectButtons = new Map();
+      const expandedSiteLayers = new Map();
+
+      let visibleProjects = [...projects];
+      let activeProjectKey = null;
+      let activeSiteByProject = new Map();
+
+      function getProjectKey(project) {
+        return project.shortName || project.name;
+      }
+
+      function getProjectPoint(project) {
+        if (typeof project.lat === "number" && typeof project.lng === "number") return [project.lat, project.lng];
+        if (project.coordinates?.lat && project.coordinates?.lng) return [project.coordinates.lat, project.coordinates.lng];
+        return null;
+      }
+
+      function isMultiSiteProject(project) {
+        return Array.isArray(project.sites) && project.sites.length > 0;
+      }
+
+      function getMarkerStyle(project, active = false, dimmed = false) {
+        const base = fieldPalette[project.field] || { fill: "#d62828", stroke: "#8b0000" };
+        const isMultiSite = isMultiSiteProject(project);
+        return {
+          radius: active ? (isMultiSite ? 11 : 9) : (isMultiSite ? 9 : 7),
+          color: active ? "#2f0b0f" : base.stroke,
+          weight: active ? 3 : 2,
+          fillColor: active ? "#ffb703" : base.fill,
+          fillOpacity: dimmed ? 0.18 : 0.92,
+          opacity: dimmed ? 0.25 : 1,
+        };
+      }
+
+      function buildDetailHtml(project, activeSiteName = "") {
+        const activeSite = isMultiSiteProject(project)
+          ? project.sites.find((site) => site.siteName === activeSiteName)
+          : null;
+        const siteSummary = isMultiSiteProject(project)
+          ? `
+            <details class="detail-sites-block" open>
+              <summary>Sites (${project.sites.length})</summary>
+              <ul class="detail-site-list">
+                ${project.sites
+                  .map(
+                    (site) => `
+                      <li class="${site.siteName === activeSiteName ? "detail-site-active" : ""}">
+                        <strong>${site.siteName}</strong>
+                        <span>${site.location}</span>
+                      </li>
+                    `,
+                  )
+                  .join("")}
+              </ul>
+            </details>
+          `
+          : `
+            <div class="detail-row">
+              <span class="detail-label">Location</span>
+              <p>${project.location || "—"}</p>
+            </div>
+          `;
+
+        const activeSitePanel =
+          activeSite
+            ? `
+              <div class="detail-row">
+                <span class="detail-label">Current site</span>
+                <p>${activeSite.siteName}</p>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Current site location</span>
+                <p>${activeSite.location || "—"}</p>
+              </div>
+            `
+            : "";
+
+        const startValue = activeSite?.startTime || project.startTime || "—";
+        const oversightValue = activeSite?.oversight || project.oversight || "—";
+        const operatorsValue = activeSite?.operators || project.operators || "—";
+
+        return `
+          <div class="detail-kicker">${project.name}</div>
+          <h3>${project.shortName || "Unknown"}</h3>
+          <div class="detail-row">
+            <span class="detail-label">Chinese name</span>
+            <p>${project.chName || "—"}</p>
+          </div>
+          ${activeSitePanel}
+          ${siteSummary}
+          <div class="detail-row">
+            <span class="detail-label">Project start</span>
+            <p>${startValue}</p>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">Oversight</span>
+            <p>${oversightValue}</p>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">Operators</span>
+            <p>${operatorsValue}</p>
+          </div>
+        `;
+      }
+
+      function buildPopupHtml(project) {
+        const siteNote = isMultiSiteProject(project) ? `<span>Use the project index to show ${project.sites.length} mapped sites.</span>` : "";
+        return `
+          <div class="popup-card">
+            <strong>${project.shortName || project.name}</strong>
+            <span>Location: ${project.location || "—"}</span>
+            ${siteNote}
+          </div>
+        `;
+      }
+
+      function buildSiteTooltipHtml(project, site) {
+        return `
+          <div class="tooltip-card">
+            <strong>${project.shortName || project.name}</strong>
+            <span>Location: ${site.location}</span>
+          </div>
+        `;
+      }
+
+      function setStatus(message) {
+        statusText.textContent = message;
+      }
+
+      function updateDetailPanel(project, activeSiteName = "") {
+        detailContent.innerHTML = buildDetailHtml(project, activeSiteName);
+      }
+
+      function populateFieldFilter() {
+        const fields = [...new Set(projects.map((project) => project.field).filter(Boolean))].sort();
+        fieldFilter.innerHTML = `<option value="all">All research fields</option>${fields
+          .map((field) => `<option value="${field}">${field}</option>`)
+          .join("")}`;
+      }
+
+      function makeSiteLayer(project) {
+        const key = getProjectKey(project);
+        if (expandedSiteLayers.has(key)) return expandedSiteLayers.get(key);
+        const group = L.layerGroup();
+
+        project.sites.forEach((site) => {
+          const sitePoint = [site.lat, site.lng];
+          const marker = L.circleMarker(sitePoint, {
+            radius: 6,
+            color: "#9a3412",
+            weight: 2,
+            fillColor: "#fdba74",
+            fillOpacity: 0.96,
+          });
+          marker.bindTooltip(buildSiteTooltipHtml(project, site), {
+            direction: "top",
+            offset: [0, -8],
+            opacity: 1,
+            sticky: true,
+          });
+          marker.on("click", () => {
+            activeProjectKey = key;
+            activeSiteByProject.set(key, site.siteName);
+            updateDetailPanel(project, site.siteName);
+            setStatus(`Selected ${project.shortName || project.name} — ${site.siteName}`);
+            updateVisualState();
+          });
+          group.addLayer(marker);
+        });
+
+        expandedSiteLayers.set(key, group);
+        return group;
+      }
+
+      function showSites(project) {
+        if (!Array.isArray(project.sites) || !project.sites.length) return;
+        const layer = makeSiteLayer(project);
+        if (!map.hasLayer(layer)) layer.addTo(map);
+      }
+
+      function hideSites(project) {
+        if (!Array.isArray(project.sites) || !project.sites.length) return;
+        const key = getProjectKey(project);
+        const layer = expandedSiteLayers.get(key);
+        if (layer && map.hasLayer(layer) && activeProjectKey !== key) {
+          map.removeLayer(layer);
+        }
+      }
+
+      function clearInactiveSiteLayers(exceptKey = null) {
+        expandedSiteLayers.forEach((layer, key) => {
+          if (key !== exceptKey && map.hasLayer(layer)) map.removeLayer(layer);
+        });
+      }
+
+      function updateVisualState() {
+        projectMarkers.forEach(({ marker, project }, key) => {
+          const active = key === activeProjectKey;
+          const dimmed = activeProjectKey !== null && !active;
+          marker.setStyle(getMarkerStyle(project, active, dimmed));
+        });
+        projectButtons.forEach((button, key) => {
+          button.classList.toggle("project-button-active", key === activeProjectKey);
+          button.classList.toggle("project-button-dimmed", activeProjectKey !== null && key !== activeProjectKey);
+        });
+      }
+
+      function focusProject(project, { keepSites = true } = {}) {
+        const key = getProjectKey(project);
+        const point = getProjectPoint(project);
+        if (!point && !isMultiSiteProject(project)) return;
+
+        activeProjectKey = key;
+        activeSiteByProject.set(key, "");
+        updateDetailPanel(project, "");
+        setStatus(`Selected ${project.shortName || project.name}`);
+        clearInactiveSiteLayers(key);
+        if (keepSites) showSites(project);
+        updateVisualState();
+
+        if (isMultiSiteProject(project)) {
+          const siteBounds = project.sites.map((site) => [site.lat, site.lng]);
+          map.flyToBounds(siteBounds, { padding: [55, 55], duration: 0.8, maxZoom: 6 });
+        } else {
+          map.flyTo(point, 6, { duration: 0.8 });
+        }
+
+        const markerRecord = projectMarkers.get(key);
+        if (markerRecord) markerRecord.marker.openPopup();
+      }
+
+      function clearSelection() {
+        activeProjectKey = null;
+        clearInactiveSiteLayers();
+        activeSiteByProject = new Map();
+        detailContent.innerHTML = "<p>Select a project from the map or the index to see its details.</p>";
+        setStatus("No project selected");
+        updateVisualState();
+        const points = visibleProjects.map(getProjectPoint).filter(Boolean);
+        if (points.length) {
+          map.fitBounds(points, { padding: [45, 45] });
+        } else {
+          map.setView([35.6, 104.2], 4);
+        }
+      }
+
+      function renderProjectIndex(projectList) {
+        projectIndex.innerHTML = "";
+        projectButtons.clear();
+        projectList.forEach((project) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "project-button";
+          button.textContent = project.shortName || project.name;
+          button.addEventListener("click", () => focusProject(project));
+          projectButtons.set(getProjectKey(project), button);
+          projectIndex.appendChild(button);
+        });
+      }
+
+      function renderMap(projectList) {
+        markerLayer.clearLayers();
+        projectMarkers.clear();
+        clearInactiveSiteLayers();
+
+        const bounds = [];
+
+        projectList.forEach((project) => {
+          if (isMultiSiteProject(project)) return;
+          const point = getProjectPoint(project);
+          if (!point) return;
+
+          const marker = L.circleMarker(point, getMarkerStyle(project)).addTo(markerLayer);
+          const key = getProjectKey(project);
+          projectMarkers.set(key, { marker, project });
+
+          marker.bindPopup(buildPopupHtml(project), { maxWidth: 320 });
+          marker.on("mouseover", () => showSites(project));
+          marker.on("mouseout", () => hideSites(project));
+          marker.on("click", () => focusProject(project));
+          bounds.push(point);
+        });
+
+        updateVisualState();
+        projectCount.textContent = projectList.length;
+
+        if (bounds.length) {
+          map.fitBounds(bounds, { padding: [45, 45] });
+        } else {
+          map.setView([35.6, 104.2], 4);
+          setStatus("No projects match the current field");
+        }
+      }
+
+      function applyFieldFilter() {
+        const selectedField = fieldFilter.value;
+        visibleProjects = projects.filter((project) => selectedField === "all" || project.field === selectedField);
+        if (!visibleProjects.some((project) => getProjectKey(project) === activeProjectKey)) {
+          clearSelection();
+        }
+        renderProjectIndex(visibleProjects);
+        renderMap(visibleProjects);
+      }
+
+      fieldFilter.addEventListener("change", applyFieldFilter);
+      showAllProjectsButton.addEventListener("click", clearSelection);
+      map.on("click", (event) => {
+        if (event.originalEvent.target.closest(".leaflet-interactive")) return;
+        clearSelection();
+      });
+
+      populateFieldFilter();
+      renderProjectIndex(visibleProjects);
+      renderMap(visibleProjects);
+    </script>
+  </body>
+</html>
