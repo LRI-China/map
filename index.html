@@ -228,8 +228,8 @@
         cityLabelLayer.clearLayers();
         cityLabels = [];
         const places = new Map();
-        const ordered = [...visibleProjects].sort((a, b) =>
-          Number(getProjectKey(b) === activeProjectKey) - Number(getProjectKey(a) === activeProjectKey));
+        const ordered = visibleProjects.filter(project =>
+          activeProjectKey === null || getProjectKey(project) === activeProjectKey);
         ordered.forEach(project => {
           if (isMultiSiteProject(project) && getProjectKey(project) !== activeProjectKey) return;
           const sites = isMultiSiteProject(project) ? project.sites : [project];
@@ -469,8 +469,13 @@
         refreshCityLabels();
         projectMarkers.forEach(({ marker, project }, key) => {
           const active = key === activeProjectKey;
-          const dimmed = activeProjectKey !== null && !active;
-          marker.setStyle(getMarkerStyle(project, active, dimmed));
+          const hidden = activeProjectKey !== null && !active;
+          if (hidden) {
+            markerLayer.removeLayer(marker);
+          } else {
+            if (!markerLayer.hasLayer(marker)) markerLayer.addLayer(marker);
+            marker.setStyle(getMarkerStyle(project, active, false));
+          }
         });
         projectButtons.forEach((button, key) => {
           button.classList.toggle("project-button-active", key === activeProjectKey);
