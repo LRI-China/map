@@ -23,6 +23,8 @@
       .detail-row p[lang="zh-Hans"] { margin-top: 5px; }
       .coordinate-note { font-size: 11px; color: #66756d; }
       .project-tooltip { max-width: min(280px, 70vw); white-space: normal; }
+      .coverage-label { background: transparent; border: 0; pointer-events: none; }
+      .coverage-label span { display: block; width: 190px; text-align: center; transform: translate(-50%, -50%); color: #245501; font-size: 12px; font-weight: 600; text-shadow: 0 0 4px white, 0 0 6px white; }
       .project-tooltip .tooltip-card { display: flex; flex-direction: column; gap: 4px; }
       .detail-row a { display: block; font-size: 11px; margin-top: 5px; }
       .map-place-text.city { color: #46564f; font-size: 11px; font-weight: 500; transform: translate(10px, -50%); }
@@ -114,6 +116,34 @@
       map.getPane("cityLabels").style.zIndex = 450;
       map.getPane("cityLabels").style.pointerEvents = "none";
       let provinceBounds = null;
+      map.createPane("coveragePane");
+      map.getPane("coveragePane").style.zIndex = 310;
+      const coverageLayer = L.layerGroup().addTo(map);
+      // Published extent clipped to the generalized China land geometry, not a surveyed boundary.
+      const seismicCoverage = {
+        geometry: {"type":"Polygon","coordinates":[[[105.36190388700004,23.36196185500006],[105.30198747200006,23.34158830900003],[104.90920209500007,23.111150450000025],[104.92251685400004,23.033568898000055],[104.90476384200008,22.89462729400003],[104.36995437100006,22.72893749800005],[104.25012154500007,22.849645071000054],[104.10809745300008,22.745310885000038],[103.99492200500003,22.50975544100004],[103.67536779800008,22.78828168900003],[103.58216448800005,22.579439926000077],[103.40463437300008,22.79237344300003],[103.02960200600006,22.462596005000023],[102.61462536300007,22.769867287000068],[102.49479253600003,22.733031028000028],[102.44819088100007,22.616317457000036],[102.20630610000006,22.427728711000043],[101.71227307800007,22.45657176800006],[101.60131675700006,22.26096276000004],[101.59438198600009,22.193558515000063],[101.79549031800008,21.86248954900003],[101.81282724500005,21.53065123700003],[101.78156530100006,21.171143518000065],[101.66226506300006,21.213517699000022],[101.30294411100004,21.20822159100004],[101.10340026300008,21.71000334400003],[100.83266683800008,21.604817292000064],[100.62850720700004,21.435534302000065],[100.39549893100008,21.49129559200003],[100.24016008000007,21.39628209600005],[100.14695677000009,21.641950535000035],[99.99161792000007,21.763598057000024],[99.99383704700006,22.037441846000036],[99.21936192100009,22.152586602000042],[99.28371658900005,22.409266009000078],[99.42033156000008,22.555874113000073],[99.40299463300005,22.783038954000062],[99.54169003600003,22.965137568000046],[99.50354880000003,23.121482770000057],[99.13947337000008,23.102348216000053],[98.95223457800006,23.233046572000035],[98.88288687700003,23.61484155000005],[98.84127825500008,23.687892686000055],[98.74765886000006,23.935326662000023],[98.86208256500004,24.15065221100008],[98.56042006600006,24.131667434000065],[98.33157265300008,24.18545031000008],[98.04377969300003,24.11267983700003],[97.76638889000009,23.88460944700006],[97.64503041300009,23.88460944700006],[97.65543256800004,24.011365125000054],[97.77332366100006,24.239210525000033],[97.71784550000007,24.34034460600003],[97.64503041300009,24.42561373600006],[97.59995440700004,24.542370452000057],[97.58261748200005,24.662169773000073],[97.63116087300006,24.822772410000027],[97.81839966700005,24.87311474300003],[97.75945412000004,25.002023333000068],[97.89121475200005,25.30019388100004],[98.14780124500004,25.366006737000077],[98.21435878500006,25.57660872500003],[98.40059528700004,25.584244253000065],[98.56990119800008,25.805462229000057],[98.65455415300005,25.790219023000077],[98.75613770000007,25.91972372500004],[98.61222767600003,26.06429608700006],[98.78153358500003,26.269434296000043],[98.82589173500008,26.961469432000058],[98.77713163200008,27.173741962000065],[98.75546047700004,27.323055776000047],[98.76087826500009,27.56826390200007],[98.56042006600006,27.67387137700007],[98.43581091700008,27.539444197000023],[98.17575703800009,27.961372657000027],[98.17575703800009,28.19082400700006],[98.15436570600008,28.213301262000073],[98.03489452000008,28.338750310000023],[97.89403200200007,28.333981700000038],[97.75858727300005,28.495994207000024],[97.65564927900004,28.495994207000024],[97.5,28.383512589820715],[97.5,32.0],[105.5,32.0],[105.5,23.299338327435287],[105.36190388700004,23.36196185500006]]]},
+        source: "https://www.cea-igp.ac.cn/Uploads/kindeditor/file/20200707/%E4%B8%AD%E5%9B%BD%E5%9C%B0%E9%9C%87%E7%A7%91%E5%AD%A6%E5%AE%9E%E9%AA%8C%E5%9C%BA%E7%A7%91%E5%AD%A6%E8%AE%BE%E8%AE%A1.pdf#page=10",
+        note: "Indicative coverage, not an exact boundary. Published extent: 97.5-105.5 E, 21-32 N, within China; clipped to generalized land boundaries. This is a regional network, not a single station."
+      };
+      function getCoverage(project) {
+        return project.name === "China Seismic Experimental Site" ? seismicCoverage : null;
+      }
+      function refreshCoverage() {
+        coverageLayer.clearLayers();
+        const project = visibleProjects.find(item => getProjectKey(item) === activeProjectKey);
+        const coverage = project && getCoverage(project);
+        if (!coverage?.geometry) return;
+        const area = L.geoJSON(coverage.geometry, {
+          pane: "coveragePane",
+          style: { color: "#427a46", weight: 2, dashArray: "7 5", fillColor: "#7dbb86", fillOpacity: 0.22 }
+        }).addTo(coverageLayer);
+        area.bindTooltip(`<div class="tooltip-card"><strong>${project.name}</strong><span>Sichuan-Yunnan region</span><span>Indicative coverage, not an exact boundary</span></div>`, { className: "project-tooltip", sticky: true });
+        area.bindPopup(`<div class="popup-card"><strong>${project.name}</strong><span>${coverage.note}</span><a href="${coverage.source}" target="_blank" rel="noopener">Official scientific design (PDF)</a></div>`, { maxWidth: 300 });
+        L.marker(area.getBounds().getCenter(), {
+          interactive: false, keyboard: false,
+          icon: L.divIcon({ className: "coverage-label", iconSize: [0, 0], html: `<span>${project.name}<br><small>Indicative coverage</small></span>` })
+        }).addTo(coverageLayer);
+      }
 
       fetch("./china-provinces.geojson")
         .then(response => {
@@ -353,6 +383,7 @@
           </div>
           ${activeSitePanel}
           ${siteSummary}
+          ${getCoverage(project) ? `<div class="detail-row"><span class="detail-label">Regional coverage</span><p>${getCoverage(project).note}</p><a href="${getCoverage(project).source}" target="_blank" rel="noopener">Official scientific design (PDF)</a></div>` : ""}
           <div class="detail-row">
             <span class="detail-label">Project start</span>
             <p>${startValue}</p>
@@ -467,6 +498,7 @@
 
       function updateVisualState() {
         refreshCityLabels();
+        refreshCoverage();
         projectMarkers.forEach(({ marker, project }, key) => {
           const active = key === activeProjectKey;
           const hidden = activeProjectKey !== null && !active;
@@ -497,6 +529,12 @@
         if (keepSites) showSites(project);
         updateVisualState();
 
+        if (getCoverage(project)?.geometry) {
+          const regionBounds = L.geoJSON(getCoverage(project).geometry).getBounds();
+          map.flyToBounds(regionBounds, { padding: [40, 40], duration: 0.8, maxZoom: 6 });
+          setStatus(`Selected ${project.name} — indicative regional coverage`);
+          return;
+        }
         if (!point && !isMultiSiteProject(project)) {
           setStatus(`Selected ${project.shortName || project.name} — location not mapped`);
           return;
@@ -540,7 +578,7 @@
           button.type = "button";
           button.className = "project-button";
           button.textContent = project.name || project.shortName;
-          button.title = project.name + (getProjectPoint(project) || isMultiSiteProject(project) ? "" : " — location not mapped yet");
+          button.title = project.name + (getProjectPoint(project) || isMultiSiteProject(project) || getCoverage(project)?.geometry ? "" : " — location not mapped yet");
           button.addEventListener("click", () => focusProject(project));
           projectButtons.set(getProjectKey(project), button);
           projectIndex.appendChild(button);
@@ -578,7 +616,7 @@
 
         updateVisualState();
         projectCount.textContent = projectList.length;
-        const mappedCount = projectList.filter(project => getProjectPoint(project) || isMultiSiteProject(project)).length;
+        const mappedCount = projectList.filter(project => getProjectPoint(project) || isMultiSiteProject(project) || getCoverage(project)?.geometry).length;
         document.getElementById("mapping-summary").textContent = `${mappedCount} located · ${projectList.length - mappedCount} location pending`;
 
         if (bounds.length) {
