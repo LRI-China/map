@@ -22,6 +22,8 @@
       #mapping-summary { display: block; margin-top: 6px; font-size: 11px; color: #64746b; }
       .detail-row p[lang="zh-Hans"] { margin-top: 5px; }
       .coordinate-note { font-size: 11px; color: #66756d; }
+      .project-tooltip { max-width: min(280px, 70vw); white-space: normal; }
+      .project-tooltip .tooltip-card { display: flex; flex-direction: column; gap: 4px; }
       .detail-row a { display: block; font-size: 11px; margin-top: 5px; }
       .map-place-text.city { color: #46564f; font-size: 11px; font-weight: 500; transform: translate(10px, -50%); }
     </style>
@@ -307,7 +309,7 @@
                     (site) => `
                       <li class="${site.siteName === activeSiteName ? "detail-site-active" : ""}">
                         <strong>${site.siteName}</strong>
-                        <span>${site.location}</span>
+                        <span>${site.location || ""}</span>
                       </li>
                     `,
                   )
@@ -318,7 +320,7 @@
           : `
             <div class="detail-row">
               <span class="detail-label">Location</span>
-              <p>${project.location || "—"}</p>
+              <p>${project.location || ""}</p>
             </div>
           `;
 
@@ -331,24 +333,23 @@
               </div>
               <div class="detail-row">
                 <span class="detail-label">Current site location</span>
-                <p>${activeSite.location || "—"}</p>
+                <p>${activeSite.location || ""}</p>
               </div>
             `
             : "";
 
-        const startValue = activeSite?.startTime || project.startTime || "—";
-        const oversightValue = activeSite?.oversight || project.oversight || "—";
-        const operatorsEn = activeSite?.operatorsEn || project.operatorsEn || "Not recorded";
-        const operatorsZh = activeSite?.operatorsZh || project.operatorsZh || "未记录";
+        const startValue = activeSite?.startTime || project.startTime || "";
+        const oversightValue = activeSite?.oversight || project.oversight || "";
+        const operatorsEn = activeSite?.operatorsEn || project.operatorsEn || "";
+        const operatorsZh = activeSite?.operatorsZh || project.operatorsZh || "";
         const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-        const coordinateNote = project.coordinateNote || "";
 
         return `
           <div class="detail-kicker">${project.name}</div>
-          <h3>${project.shortName || "Unknown"}</h3>
+          <h3>${project.shortName || ""}</h3>
           <div class="detail-row">
             <span class="detail-label">Chinese name</span>
-            <p>${project.chName || "—"}</p>
+            <p>${project.chName || ""}</p>
           </div>
           ${activeSitePanel}
           ${siteSummary}
@@ -366,12 +367,10 @@
             <p lang="zh-Hans">${escapeHtml(operatorsZh)}</p>
             ${project.operatorNote ? `<small>${escapeHtml(project.operatorNote)}</small>` : ""}
           </div>
-          <div class="detail-row">
-            <span class="detail-label">Map location note</span>
-            <p class="coordinate-note">${escapeHtml(coordinateNote || "Location available")}</p>
+          ${project.locationSource || project.operatorSource ? `<div class="detail-row">
             ${project.locationSource ? `<a href="${escapeHtml(project.locationSource)}" target="_blank" rel="noopener">Location source</a>` : ""}
             ${project.operatorSource ? `<a href="${escapeHtml(project.operatorSource)}" target="_blank" rel="noopener">Operator source</a>` : ""}
-          </div>
+          </div>` : ""}
         `;
       }
 
@@ -379,8 +378,8 @@
         const siteNote = isMultiSiteProject(project) ? `<span>Use the project index to show ${project.sites.length} mapped sites.</span>` : "";
         return `
           <div class="popup-card">
-            <strong>${project.shortName || project.name}</strong>
-            <span>Location: ${project.location || "—"}</span>
+            <strong>${project.name || ""}</strong>
+            <span>Location: ${project.location || ""}</span>
             ${siteNote}
           </div>
         `;
@@ -389,8 +388,8 @@
       function buildSiteTooltipHtml(project, site) {
         return `
           <div class="tooltip-card">
-            <strong>${project.shortName || project.name}</strong>
-            <span>Location: ${site.location}</span>
+            <strong>${project.name || ""}</strong>
+            <span>Location: ${site.location || ""}</span>
           </div>
         `;
       }
@@ -425,6 +424,7 @@
             fillOpacity: 0.96,
           });
           marker.bindTooltip(buildSiteTooltipHtml(project, site), {
+            className: "project-tooltip",
             direction: "top",
             offset: [0, -8],
             opacity: 1,
@@ -559,6 +559,12 @@
           projectMarkers.set(key, { marker, project });
 
           marker.bindPopup(buildPopupHtml(project), { maxWidth: 320 });
+          marker.bindTooltip(buildPopupHtml(project), {
+            className: "project-tooltip",
+            direction: "top",
+            offset: [0, -8],
+            opacity: 1,
+          });
           marker.on("mouseover", () => showSites(project));
           marker.on("mouseout", () => hideSites(project));
           marker.on("click", () => focusProject(project));
