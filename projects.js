@@ -507,7 +507,10 @@ const projects = [
     "name": "Deep Underground and Ultra-low Radiation Background Facility for Frontier Physics Experiments",
     "shortName": "CJPL-II",
     "field": "Particle and Nuclear Physics",
-    "location": "Jinping",
+    "location": "Jinping Mountain, Liangshan, Sichuan (approximate site location)",
+    "lat": 28.2,
+    "lng": 101.7,
+    "locationSource": "https://doi.org/10.1103/PhysRevD.105.052005",
     "startTime": "",
     "oversight": "",
     "operatorsEn": "Tsinghua University; Yalong River Hydropower Development Company",
@@ -515,8 +518,8 @@ const projects = [
     "operators": "Tsinghua University; Yalong River Hydropower Development Company",
     "operatorNote": "",
     "status": "operational",
-    "coordinateType": "unlocated",
-    "coordinateNote": "No reliable site coordinate available in the source; included in the index without an invented map point."
+    "coordinateType": "approximate",
+    "coordinateNote": "Approximate CJPL site location (28.2 N, 101.7 E) reported by the CDEX Collaboration in Phys. Rev. D 105, 052005 (2022); representative of the Jinping underground site, not a surveyed CJPL-II hall or tunnel entrance."
   },
   {
     "id": "master-row-64",
