@@ -86,10 +86,28 @@
       const map = L.map("map", { zoomControl: true, scrollWheelZoom: true }).setView([35.6, 104.2], 4);
 
      
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-      }).addTo(map);
+
+      fetch("./china-provinces.geojson")
+  .then(response => {
+    if (!response.ok) throw new Error("Province map could not be loaded");
+    return response.json();
+  })
+  .then(data => {
+    L.geoJSON(data, {
+      interactive: false,
+      style: {
+        color: "#FFFFFF",
+        weight: 1,
+        fillColor: "#E6EBE8",
+        fillOpacity: 1,
+      },
+    }).addTo(map);
+
+    map.attributionControl.addAttribution(
+      'Boundaries: <a href="https://www.geoboundaries.org/">geoBoundaries</a>'
+    );
+  })
+  .catch(error => console.error(error));
 
       const fieldPalette = {
         "Space and Astronomy": { fill: "#c1121f", stroke: "#780000" },
