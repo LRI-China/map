@@ -11,6 +11,14 @@
       crossorigin=""
     />
     <link rel="stylesheet" href="./styles.css" />
+    <style>
+      #map { background: #f5f7f6; }
+      .map-place-anchor { background: transparent; border: 0; pointer-events: none; }
+      .map-place-text { display: block; width: max-content; white-space: nowrap; pointer-events: none;
+        font-family: inherit; line-height: 1.2; text-shadow: -1px -1px 2px #fff, 1px 1px 2px #fff, 0 0 4px #fff; }
+      .map-place-text.province { color: #81958c; font-size: 11px; font-weight: 400; transform: translate(-50%, -50%); }
+      .map-place-text.city { color: #46564f; font-size: 11px; font-weight: 500; transform: translate(10px, -50%); }
+    </style>
   </head>
   <body>
     <main class="app-shell">
@@ -87,27 +95,46 @@
 
      
 
-      fetch("./china-provinces.geojson")
-  .then(response => {
-    if (!response.ok) throw new Error("Province map could not be loaded");
-    return response.json();
-  })
-  .then(data => {
-    L.geoJSON(data, {
-      interactive: false,
-      style: {
-        color: "#FFFFFF",
-        weight: 1,
-        fillColor: "#E6EBE8",
-        fillOpacity: 1,
-      },
-    }).addTo(map);
+      // Keep boundaries below project markers, regardless of load order.
+      map.createPane("provincePane");
+      map.getPane("provincePane").style.zIndex = 200;
+      map.getPane("provincePane").style.pointerEvents = "none";
+      map.createPane("provinceLabels");
+      map.getPane("provinceLabels").style.zIndex = 320;
+      map.getPane("provinceLabels").style.pointerEvents = "none";
+      map.createPane("cityLabels");
+      map.getPane("cityLabels").style.zIndex = 450;
+      map.getPane("cityLabels").style.pointerEvents = "none";
+      let provinceBounds = null;
 
-    map.attributionControl.addAttribution(
-      'Boundaries: <a href="https://www.geoboundaries.org/">geoBoundaries</a>'
-    );
-  })
-  .catch(error => console.error(error));
+      fetch("./china-provinces.geojson")
+        .then(response => {
+          if (!response.ok) throw new Error("Province map could not be loaded");
+          return response.json();
+        })
+        .then(data => {
+          const boundaries = L.geoJSON(data, {
+            pane: "provincePane",
+            interactive: false,
+            style: { color: "#aebdb6", weight: 0.8, fillColor: "#E6EBE8", fillOpacity: 1 },
+          }).addTo(map);
+          provinceBounds = boundaries.getBounds();
+          addProvinceLabels(data);
+          if (!activeProjectKey && fieldFilter.value === "all") {
+            map.fitBounds(provinceBounds, { padding: [24, 24] });
+          }
+          map.attributionControl.addAttribution(
+            'Boundaries: <a href="https://www.geoboundaries.org/">geoBoundaries</a>'
+          );
+          scheduleLabelLayout();
+        })
+        .catch(error => {
+          console.error(error);
+          const warning = document.createElement("p");
+          warning.setAttribute("role", "alert");
+          warning.textContent = "Province boundaries could not be loaded. Check china-provinces.geojson.";
+          document.getElementById("map").insertAdjacentElement("afterend", warning);
+        });
 
       const fieldPalette = {
         "Space and Astronomy": { fill: "#c1121f", stroke: "#780000" },
@@ -135,6 +162,103 @@
       let visibleProjects = [...projects];
       let activeProjectKey = null;
       let activeSiteByProject = new Map();
+
+      const provinceLabelLayer = L.layerGroup().addTo(map);
+      const cityLabelLayer = L.layerGroup().addTo(map);
+      let provinceLabels = [];
+      let cityLabels = [];
+      let labelLayoutFrame = null;
+      const locationAliases = {
+        "Chaoyang District": "Beijing", "Huairou": "Beijing",
+        "Huairou Science City": "Beijing", "Changping District": "Beijing",
+        "Miyun, Beijing": "Beijing", "Huairou, Beijing": "Beijing",
+        "Dongcheng District, Beijing": "Beijing", "Pudong": "Shanghai",
+        "Pudong New Area": "Shanghai", "Jiading District": "Shanghai",
+        "Gansu,Wuwei": "Wuwei", "Haizi Mountain, Daocheng, Garzê Prefecture": "Daocheng",
+      };
+      // Representative label anchors, not facility coordinates.
+      const provinceAnchors = {
+        Hainan: [19.25, 109.7], Taiwan: [23.7, 121], Guangxi: [23.7, 108.3],
+        Fujian: [26, 117.8], Yunnan: [24.1, 101.5], Guizhou: [26.7, 106.7],
+        Jiangxi: [27.5, 115.5], Hunan: [27.4, 111.5], Zhejiang: [28.8, 120],
+        Shanghai: [31.1, 121.5], Chongqing: [30, 107.5], Hubei: [31, 112.3],
+        Sichuan: [30.5, 102.6], Anhui: [32, 117.1], Jiangsu: [33.2, 119.5],
+        Henan: [33.8, 113.6], Tibet: [31.5, 88.5], Shandong: [36.5, 118.3],
+        Qinghai: [35.5, 96], Ningxia: [37.3, 106], Shaanxi: [35.5, 108.8],
+        Tianjin: [39.2, 117.3], Shanxi: [37.4, 112.2], Beijing: [40.3, 116.4],
+        Gansu: [38, 101.2], Hebei: [38.5, 115.1], Liaoning: [41.3, 123],
+        Jilin: [43.5, 126], Xinjiang: [41.5, 85.5], "Inner Mongolia": [43.5, 114],
+        Heilongjiang: [47.5, 128], Macau: [22.17, 113.55],
+        "Hong Kong": [22.4, 114.15], Guangdong: [24, 113.5],
+      };
+      function makeMapLabel(text, point, kind) {
+        const span = document.createElement("span");
+        span.className = "map-place-text " + kind;
+        span.textContent = text;
+        const marker = L.marker(point, {
+          pane: kind === "province" ? "provinceLabels" : "cityLabels",
+          interactive: false, keyboard: false,
+          icon: L.divIcon({ className: "map-place-anchor", html: span.outerHTML, iconSize: [0, 0] }),
+        });
+        marker.addTo(kind === "province" ? provinceLabelLayer : cityLabelLayer);
+        return { marker, text, kind };
+      }
+      function addProvinceLabels(data) {
+        provinceLabelLayer.clearLayers();
+        provinceLabels = [];
+        data.features.forEach(feature => {
+          const properties = feature.properties || {};
+          let name = properties.name_en || properties.name || properties.shapeName || "";
+          name = name.replace(/ Province$| Municipality$| Special Administrative Region$| Zhuang Autonomous Region$| Uyghur Autonomous Region$| Hui Autonomous Region$| Autonomous Region$/g, "");
+          if (name === "Guangzhou") name = "Guangdong";
+          if (name === "Ningxia Ningxia") name = "Ningxia";
+          const point = provinceAnchors[name];
+          if (point) provinceLabels.push(makeMapLabel(name, point, "province"));
+        });
+      }
+      function refreshCityLabels() {
+        cityLabelLayer.clearLayers();
+        cityLabels = [];
+        const places = new Map();
+        const ordered = [...visibleProjects].sort((a, b) =>
+          Number(getProjectKey(b) === activeProjectKey) - Number(getProjectKey(a) === activeProjectKey));
+        ordered.forEach(project => {
+          if (isMultiSiteProject(project) && getProjectKey(project) !== activeProjectKey) return;
+          const sites = isMultiSiteProject(project) ? project.sites : [project];
+          sites.forEach(site => {
+            const point = getProjectPoint(site);
+            const raw = String(site.city || site.location || "").trim();
+            // Do not turn a network description into a city or guess missing places.
+            if (!point || !raw || /[|;；㐀-鿿]/.test(raw)) return;
+            const name = locationAliases[raw] || raw.split(",")[0].trim();
+            if (!places.has(name)) places.set(name, { point, active: getProjectKey(project) === activeProjectKey });
+          });
+        });
+        places.forEach(({ point }, name) => cityLabels.push(makeMapLabel(name, point, "city")));
+        scheduleLabelLayout();
+      }
+      function scheduleLabelLayout() {
+        if (labelLayoutFrame !== null) cancelAnimationFrame(labelLayoutFrame);
+        labelLayoutFrame = requestAnimationFrame(() => {
+          labelLayoutFrame = null;
+          const container = map.getContainer().getBoundingClientRect();
+          const occupied = [];
+          const cityNames = new Set(cityLabels.map(label => label.text));
+          [...cityLabels, ...provinceLabels].forEach(label => {
+            const element = label.marker.getElement()?.querySelector(".map-place-text");
+            if (!element) return;
+            element.style.display = "block";
+            const rect = element.getBoundingClientRect();
+            const duplicate = label.kind === "province" && cityNames.has(label.text);
+            const outside = rect.right < container.left || rect.left > container.right || rect.bottom < container.top || rect.top > container.bottom;
+            const collision = occupied.some(box => !(rect.right + 4 < box.left || rect.left - 4 > box.right || rect.bottom + 3 < box.top || rect.top - 3 > box.bottom));
+            element.style.display = duplicate || outside || collision ? "none" : "block";
+            if (!duplicate && !outside && !collision) occupied.push(rect);
+          });
+        });
+      }
+      map.on("zoomend moveend resize", scheduleLabelLayout);
+
 
       function getProjectKey(project) {
         return project.shortName || project.name;
@@ -325,6 +449,7 @@
       }
 
       function updateVisualState() {
+        refreshCityLabels();
         projectMarkers.forEach(({ marker, project }, key) => {
           const active = key === activeProjectKey;
           const dimmed = activeProjectKey !== null && !active;
@@ -367,7 +492,12 @@
         detailContent.innerHTML = "<p>Select a project from the map or the index to see its details.</p>";
         setStatus("No project selected");
         updateVisualState();
+        map.closePopup();
         const points = visibleProjects.map(getProjectPoint).filter(Boolean);
+        if (provinceBounds && fieldFilter.value === "all") {
+          map.fitBounds(provinceBounds, { padding: [24, 24] });
+          return;
+        }
         if (points.length) {
           map.fitBounds(points, { padding: [45, 45] });
         } else {
