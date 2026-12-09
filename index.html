@@ -17,6 +17,12 @@
       .map-place-text { display: block; width: max-content; white-space: nowrap; pointer-events: none;
         font-family: inherit; line-height: 1.2; text-shadow: -1px -1px 2px #fff, 1px 1px 2px #fff, 0 0 4px #fff; }
       .map-place-text.province { color: #81958c; font-size: 11px; font-weight: 400; transform: translate(-50%, -50%); }
+      .project-button { white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: 12px; line-height: 1.45; }
+      .summary-note { white-space: normal; }
+      #mapping-summary { display: block; margin-top: 6px; font-size: 11px; color: #64746b; }
+      .detail-row p[lang="zh-Hans"] { margin-top: 5px; }
+      .coordinate-note { font-size: 11px; color: #66756d; }
+      .detail-row a { display: block; font-size: 11px; margin-top: 5px; }
       .map-place-text.city { color: #46564f; font-size: 11px; font-weight: 500; transform: translate(10px, -50%); }
     </style>
   </head>
@@ -28,12 +34,12 @@
           <h1>Geographic Distribution of Large Research Infrastructures in China</h1>
           <p class="hero-copy">
              Select a research
-            field, browse projects by abbreviation, and inspect project oversight and operators.
+            field, browse projects by full English name, and inspect project oversight and operators.
           </p>
         </div>
         <div class="hero-stat">
           <strong id="project-count">0</strong>
-          <span>Projects in current view</span>
+          <span>Projects in current view</span><small id="mapping-summary"></small>
         </div>
       </header>
 
@@ -73,7 +79,7 @@
           <details class="panel-card project-drawer" open>
             <summary>
               <span>Project index</span>
-              <span class="summary-note">Abbreviations only</span>
+              <span class="summary-note">Full English names · A–Z</span>
             </summary>
             <button id="show-all-projects" type="button" class="reset-index-button">Show all projects</button>
             <div class="project-index-scroll">
@@ -91,7 +97,7 @@
     ></script>
     <script src="./projects.js"></script>
     <script>
-      const map = L.map("map", { zoomControl: true, scrollWheelZoom: true }).setView([35.6, 104.2], 4);
+      const map = L.map("map", { zoomControl: true, scrollWheelZoom: true, zoomSnap: 0.25 }).setView([35.6, 104.2], 4);
 
      
 
@@ -261,7 +267,7 @@
 
 
       function getProjectKey(project) {
-        return project.shortName || project.name;
+        return project.id || project.shortName || project.name;
       }
 
       function getProjectPoint(project) {
@@ -332,7 +338,10 @@
 
         const startValue = activeSite?.startTime || project.startTime || "—";
         const oversightValue = activeSite?.oversight || project.oversight || "—";
-        const operatorsValue = activeSite?.operators || project.operators || "—";
+        const operatorsEn = activeSite?.operatorsEn || project.operatorsEn || "Not recorded";
+        const operatorsZh = activeSite?.operatorsZh || project.operatorsZh || "未记录";
+        const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+        const coordinateNote = project.coordinateNote || "";
 
         return `
           <div class="detail-kicker">${project.name}</div>
@@ -352,8 +361,16 @@
             <p>${oversightValue}</p>
           </div>
           <div class="detail-row">
-            <span class="detail-label">Operators</span>
-            <p>${operatorsValue}</p>
+            <span class="detail-label">Operators / 运营单位</span>
+            <p lang="en">${escapeHtml(operatorsEn)}</p>
+            <p lang="zh-Hans">${escapeHtml(operatorsZh)}</p>
+            ${project.operatorNote ? `<small>${escapeHtml(project.operatorNote)}</small>` : ""}
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">Map location note</span>
+            <p class="coordinate-note">${escapeHtml(coordinateNote || "Location available")}</p>
+            ${project.locationSource ? `<a href="${escapeHtml(project.locationSource)}" target="_blank" rel="noopener">Location source</a>` : ""}
+            ${project.operatorSource ? `<a href="${escapeHtml(project.operatorSource)}" target="_blank" rel="noopener">Operator source</a>` : ""}
           </div>
         `;
       }
@@ -464,16 +481,21 @@
       function focusProject(project, { keepSites = true } = {}) {
         const key = getProjectKey(project);
         const point = getProjectPoint(project);
-        if (!point && !isMultiSiteProject(project)) return;
+        map.closePopup();
 
         activeProjectKey = key;
-        activeSiteByProject.set(key, "");
-        updateDetailPanel(project, "");
+        const initialSite = project.defaultSiteName || "";
+        activeSiteByProject.set(key, initialSite);
+        updateDetailPanel(project, initialSite);
         setStatus(`Selected ${project.shortName || project.name}`);
         clearInactiveSiteLayers(key);
         if (keepSites) showSites(project);
         updateVisualState();
 
+        if (!point && !isMultiSiteProject(project)) {
+          setStatus(`Selected ${project.shortName || project.name} — location not mapped`);
+          return;
+        }
         if (isMultiSiteProject(project)) {
           const siteBounds = project.sites.map((site) => [site.lat, site.lng]);
           map.flyToBounds(siteBounds, { padding: [55, 55], duration: 0.8, maxZoom: 6 });
@@ -508,11 +530,12 @@
       function renderProjectIndex(projectList) {
         projectIndex.innerHTML = "";
         projectButtons.clear();
-        projectList.forEach((project) => {
+        [...projectList].sort((a, b) => a.name.localeCompare(b.name, "en")).forEach((project) => {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "project-button";
-          button.textContent = project.shortName || project.name;
+          button.textContent = project.name || project.shortName;
+          button.title = project.name + (getProjectPoint(project) || isMultiSiteProject(project) ? "" : " — location not mapped yet");
           button.addEventListener("click", () => focusProject(project));
           projectButtons.set(getProjectKey(project), button);
           projectIndex.appendChild(button);
@@ -544,6 +567,8 @@
 
         updateVisualState();
         projectCount.textContent = projectList.length;
+        const mappedCount = projectList.filter(project => getProjectPoint(project) || isMultiSiteProject(project)).length;
+        document.getElementById("mapping-summary").textContent = `${mappedCount} located · ${projectList.length - mappedCount} location pending`;
 
         if (bounds.length) {
           map.fitBounds(bounds, { padding: [45, 45] });
